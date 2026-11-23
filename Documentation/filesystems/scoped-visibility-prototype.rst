@@ -152,15 +152,21 @@ next normal component to pass its name rule. Enrolling a root does not change
 normal permissions on its ancestor directories.
 
 ``lease_ms`` must be 1000..300000. Publication sets a deadline using
-``ktime_get_ns`` (CLOCK_MONOTONIC, excluding suspend time). Once expired, all
-non-range child names return ENOENT, including previously authorized names;
-root search/metadata and enumeration policy remain unchanged. Range-authorized
-administrators/providers continue to work. The controller should revalidate
-PackageManager and republish before expiry (for example 60-second leases,
-20-second refreshes). Leases bound stale authorization after a controller
-stops in running time; they do not provide immediate uninstall/UID-reuse
-revocation or bound suspend time. Publication is asynchronous to package
-lifecycle, so a refresh interval remains a possible stale-identity window.
+``ktime_get_ns`` (CLOCK_MONOTONIC, excluding suspend time). An expired policy
+stops enforcing entirely: lookups, metadata, enumeration and mutations fall
+back to ordinary DAC/SELinux behaviour until a new snapshot is published. It
+is deliberately not a deny-all state, because a dead, stopped or stalled
+controller would otherwise remove every application's own Android/data and
+Android/obb at once, on a device where this feature is a compatibility aid and
+not a security boundary. Protection therefore ends with the lease; the
+controller should revalidate PackageManager and republish well before expiry
+(for example 180-second leases, 20-second refreshes). Leases bound stale
+authorization after a controller stops in running time; they do not provide
+immediate uninstall/UID-reuse revocation or bound suspend time. Publication is
+asynchronous to package lifecycle, so a refresh interval remains a possible
+stale-identity window. An explicit empty publication with roots and no
+packages remains available to a trusted administrator that deliberately wants
+to deny all non-range child names.
 
 Version-2 boundaries
 ~~~~~~~~~~~~~~~~~~~~

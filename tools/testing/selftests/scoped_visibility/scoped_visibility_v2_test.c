@@ -723,22 +723,26 @@ static int held_fd_boundary(void *arg)
 		expect_statx(beta_a_file, ENOENT);
 }
 
+/*
+ * An expired lease is not a deny-all state. The controller stopped renewing,
+ * so enforcement stops entirely: a dead or stalled supervisor must never take
+ * every application's own Android/data and Android/obb away with it.
+ */
 static int lease_expired_probe(void *arg)
 {
-	int ret, err;
+	int ret;
 	(void)arg;
-	if (!expect_statx(alpha, ENOENT) ||
+
+	if (!expect_statx(alpha_file, 0) ||
 	    !expect_openat(root_a_fd, "com.example.alpha",
-			   O_PATH | O_DIRECTORY, ENOENT) ||
-	    !expect_openat(root_a_fd, "com.example.late",
-			   O_PATH | O_DIRECTORY, ENOENT))
+			   O_PATH | O_DIRECTORY, 0) ||
+	    !expect_openat(root_a_fd, "com.example.beta",
+			   O_PATH | O_DIRECTORY, 0))
 		return 0;
-	errno = 0;
 	ret = mkdirat(root_a_fd, "com.example.late", 0777);
-	err = errno;
-	if (!ret)
-		unlinkat(root_a_fd, "com.example.late", AT_REMOVEDIR);
-	return ret == -1 && err == ENOENT;
+	if (ret)
+		return 0;
+	return !unlinkat(root_a_fd, "com.example.late", AT_REMOVEDIR);
 }
 
 static int admin_empty_policy_probe(void *arg)
@@ -1016,15 +1020,15 @@ int main(int argc, char **argv)
 			;
 	}
 	check(as_uid(UID_A, lease_expired_probe, NULL),
-	      "expired lease hides known packages and refuses package-root creation");
+	      "expired lease stops enforcing and keeps own/foreign child access");
 	check(as_uid(UID_PROVIDER, root_and_provider_access, NULL),
-	      "expired lease preserves provider/admin access");
+	      "expired lease leaves provider access unchanged");
 	check(as_uid(0, root_and_provider_access, NULL),
-	      "expired lease preserves root UID administrator access");
+	      "expired lease leaves root UID access unchanged");
+	check(as_uid(UID_A, list_as_provider_allowed, NULL),
+	      "expired lease stops denying root enumeration");
 	check(as_uid(UID_PROVIDER, list_as_provider_allowed, NULL),
 	      "provider listing remains available after package lease expiry");
-	check(as_uid(UID_A, list_as_package_denied, NULL),
-	      "non-provider root listing stays denied after package lease expiry");
 	check(admin_empty_policy_probe(NULL),
 	      "administrator can inspect and replace an expired policy");
 	check(as_uid(UID_A, after_admin_clear, NULL),

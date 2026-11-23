@@ -40,6 +40,18 @@ struct sv_policy {
 static DEFINE_MUTEX(sv_mutex);
 static struct sv_policy __rcu *sv_current;
 
+/*
+ * A child-aware policy is a bounded authorization lease, not a permanent
+ * switch. When the controller stops renewing, the policy stops enforcing
+ * altogether: an expired lease must not turn into a device-wide denial of
+ * every application's own Android/data and Android/obb children. Roots and
+ * package grants simply become unprotected until a new snapshot arrives.
+ */
+static bool sv_expired(const struct sv_policy *policy)
+{
+	return policy->child_aware && ktime_get_ns() >= policy->expires_ns;
+}
+
 static bool sv_allowed(const struct sv_rule *rule, u32 uid)
 {
 	u32 j;
@@ -69,6 +81,13 @@ int scoped_visibility_check(struct inode *inode, int mask)
 
 		if (rule->inode != inode)
 			continue;
+		/*
+		 * Read the clock only after a registered inode matched: this hook
+		 * runs for every path component, and ordinary lookups must not pay
+		 * for lease evaluation.
+		 */
+		if (sv_expired(policy))
+			break;
 		/* v2 exposes the container, but never its directory listing. */
 		if (!sv_allowed(rule, uid) &&
 		    (!policy->child_aware || (mask & MAY_READ)))
@@ -96,11 +115,10 @@ int scoped_visibility_lookup(struct inode *dir, const struct qstr *name)
 
 		if (rule->inode != dir)
 			continue;
-		if (sv_allowed(rule, uid))
+		/* Only a matching root pays for the lease check. */
+		if (sv_expired(policy) || sv_allowed(rule, uid))
 			break;
 		ret = -ENOENT;
-		if (ktime_get_ns() >= policy->expires_ns)
-			break;
 		{
 			u32 low = 0, high = policy->nr_packages;
 
@@ -161,12 +179,14 @@ int scoped_visibility_readdir(struct inode *inode)
 	rcu_read_lock();
 	policy = rcu_dereference(sv_current);
 	if (policy && policy->child_aware)
-		for (i = 0; i < policy->nr_entries; i++)
-			if (policy->rules[i].inode == inode &&
-			    !sv_allowed(&policy->rules[i], uid)) {
+		for (i = 0; i < policy->nr_entries; i++) {
+			if (policy->rules[i].inode != inode)
+				continue;
+			if (!sv_expired(policy) &&
+			    !sv_allowed(&policy->rules[i], uid))
 				ret = -ENOENT;
-				break;
-			}
+			break;
+		}
 	rcu_read_unlock();
 	return ret;
 }

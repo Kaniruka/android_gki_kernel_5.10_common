@@ -49,8 +49,9 @@ Android ordinary-App acceptance or proof of complete FUSE privacy repair.
 scoped_visibility_v2_test exercises the child-aware interface: root search and
 metadata versus enumeration, own/shared full-UID names, hidden and missing
 names, negative creation, rename endpoints, native/compat ABI layouts, invalid
-snapshots, lease expiry, bounded concurrent lookup/replacement, and version-1
-replacement compatibility. It requires
+snapshots, lease expiry (which stops enforcement instead of denying every
+name), bounded concurrent lookup/replacement, and version-1 replacement
+compatibility. It requires
 root in a disposable mount namespace, and is intended for an isolated test VM.
 See Documentation/filesystems/scoped-visibility-prototype.rst for the v2 ABI,
 lease synchronization window and deeper-FD/bind capability boundaries. svctl
